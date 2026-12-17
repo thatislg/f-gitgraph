@@ -95,7 +95,7 @@ jobs:
         run: node scripts/build-native.mjs --rid ${{ matrix.rid }}
 
       - name: Package Platform-Specific VSIX
-        run: npx vsce package --no-dependencies --githubBranch main --target ${{ matrix.target }} --out f-gitgraph-${{ matrix.target }}.vsix
+        run: pnpm exec vsce package --no-dependencies --githubBranch main --target ${{ matrix.target }} --out f-gitgraph-${{ matrix.target }}.vsix
 
       - name: Upload Test VSIX Artifact
         uses: actions/upload-artifact@v4
