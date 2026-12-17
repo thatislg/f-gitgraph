@@ -1,6 +1,22 @@
 # Changelog
 
-## [1.3.0] - 2026-12-18
+## [1.4.0] - 2026-12-18
+
+This release also ships every change of 1.3.0, which was tagged but never published.
+
+### Added
+
+- **IDE file icon theme integration**: the commit details file list (tree and list modes) and the Staging Area now show the exact file and folder icons of the File Icon Theme active in VS Code / Antigravity, including distinct open/closed folder icons.
+- Supports both image-based themes (Material Icon Theme, VSCode Icons, ...) and font-glyph themes (Seti), with automatic Light / Dark / High Contrast variants.
+- Live hot-reload: switching the icon theme, the colour theme, or installing/removing icon extensions updates the icons without reopening the graph.
+- Zero bundle growth: no icons are packaged; the webview is granted read access to the active icon theme extension folder only, plus a local-only `font-src` CSP rule.
+- Icon lookups are coalesced into a single `icons.resolve` RPC per render and cached per session; folder expand/collapse needs no extra request.
+
+### Changed
+
+- File icons keep their full theme colours; only deleted files are dimmed to 65%. A monochrome fallback icon is shown when the IDE has icons turned off or an icon image is missing.
+
+## [1.3.0] - 2026-12-18 (not published)
 
 ### Added
 
