@@ -13,4 +13,4 @@ module Version =
 
     /// Phiên bản hiện tại của nhân tính toán F#.
     [<Literal>]
-    let Current = "0.1.0"
+    let Current = "0.2.0"

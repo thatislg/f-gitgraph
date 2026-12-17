@@ -33,10 +33,11 @@ export class GraphDataBridge {
   async initialize(
     repoPath: string,
     branch?: string,
-    commitOrdering?: CommitOrdering
+    commitOrdering?: CommitOrdering,
+    gitPath?: string
   ): Promise<InitSuccess> {
     const [init, status] = await Promise.all([
-      this.sidecar.initialize(repoPath, branch, commitOrdering),
+      this.sidecar.initialize(repoPath, branch, commitOrdering, gitPath),
       this.statusProvider()
     ]);
     this.hasUncommitted = !status.isClean;

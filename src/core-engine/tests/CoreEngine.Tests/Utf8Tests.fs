@@ -15,7 +15,7 @@ let ``hexDecode roundtrips hexEncode`` () =
     let original = "Hello"B
     let hex = Utf8.hexEncode (ReadOnlySpan<byte>(original))
     let decoded = Utf8.hexDecode hex
-    Assert.Equal<byte>(original, decoded)
+    Assert.Equal<byte[]>(original, decoded)
 
 [<Fact>]
 let ``decode handles Vietnamese UTF-8`` () =

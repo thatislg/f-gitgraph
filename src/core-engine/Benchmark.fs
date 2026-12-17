@@ -182,6 +182,7 @@ module Bench =
             { RepoPath = "benchmark/repo"
               Branch = None
               Ordering = CommitOrdering.Topological
+              GitPath = "git"
               Snapshot = snapshot
               Layout = layout
               Order = order

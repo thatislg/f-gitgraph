@@ -74,13 +74,23 @@ export function tryDecodeFrame(bytes: Uint8Array): Frame | null {
 
 // --- Lược đồ thông điệp ---
 
+/**
+ * Mã hóa gói tin `InitializeRepo` (0x01). Khóa `gitPath` là tùy chọn: khi vắng mặt
+ * (hoặc rỗng) nhân F# tự dùng `"git"`, giữ tương thích ngược với payload cũ.
+ */
 export function encodeInitRequest(
   repoPath: string,
   branch?: string,
-  commitOrdering?: string
+  commitOrdering?: string,
+  gitPath?: string
 ): Uint8Array {
   const w = new MsgPackWriter();
-  const keyCount = 1 + (branch !== undefined ? 1 : 0) + (commitOrdering !== undefined ? 1 : 0);
+  const includeGitPath = gitPath !== undefined && gitPath.trim() !== "";
+  const keyCount =
+    1 +
+    (branch !== undefined ? 1 : 0) +
+    (commitOrdering !== undefined ? 1 : 0) +
+    (includeGitPath ? 1 : 0);
   encodeMapHeader(w, keyCount);
   encodeString(w, "repoPath");
   encodeString(w, repoPath);
@@ -91,6 +101,10 @@ export function encodeInitRequest(
   if (commitOrdering !== undefined) {
     encodeString(w, "commitOrdering");
     encodeString(w, commitOrdering);
+  }
+  if (includeGitPath) {
+    encodeString(w, "gitPath");
+    encodeString(w, gitPath);
   }
   return w.toUint8Array();
 }

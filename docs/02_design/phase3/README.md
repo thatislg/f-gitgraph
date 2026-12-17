@@ -75,3 +75,12 @@ Thư mục này lưu trữ toàn bộ hệ thống tài liệu thiết kế kỹ
     - Kiến trúc 3 trạng thái tương tác hoàn chỉnh: State 1 (Collapsed Segmented Emblem), State 2 (Expanded 7-Hex Honeycomb Cluster), State 3 (Depth of Field Focus & Contextual Floating Pill).
     - Hỗ trợ 2 phong cách thẩm mỹ: Neon Chromatic (Đa sắc bán dẫn) và Cyber Blue Monochromatic (Đơn sắc kỹ thuật cao) với bộ token phát quang Neon sắc nét.
     - Kho trạng thái phản ứng `wheel.store.ts` bằng Preact Signals, liên kết 100% với `sync.store.ts`, bảo đảm nguyên tắc Zero Layout Shift đối với đồ thị DAG.
+
+---
+
+### 🛡️ Giai Đoạn Củng Cố Nhân Lõi: Tương Thích Kho Git Thế Hệ Mới & Tự Phục Hồi
+
+11. **[11. Thiết Kế Hỗ Trợ Kho Git SHA-256 & Kiến Trúc Tầng Đọc Đồ Thị Tự Phục Hồi (11_SHA256_Repository_And_Resilient_Storage_Design.md)](11_SHA256_Repository_And_Resilient_Storage_Design.md)**:
+    - Kiến trúc chuỗi đọc đồ thị 3 cấp tự phục hồi trong nhân F# Native AOT (`CommitGraph` ánh xạ bộ nhớ $\rightarrow$ `LibGit2` in-process $\rightarrow$ `GitCliReader` streaming `git rev-list` chỉ đọc) cho cả kho SHA-1 (40 hex) và SHA-256 (64 hex).
+    - Mở rộng tương thích ngược lược đồ MessagePack `InitializeRepo` (`0x01`) để truyền `gitPath` xuyên tiến trình xuống F# Sidecar.
+    - Chia lô truy vấn `getCommitMetadata` (150 mã băm/lô) phòng vệ giới hạn dòng lệnh `CreateProcess` trên Windows và bổ sung khung báo lỗi Cyber-Lab `CornerCrossFrame` kèm nút **Retry** trên `GraphView.tsx`.

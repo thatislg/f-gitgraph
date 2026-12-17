@@ -11,6 +11,7 @@ import { watchGitRefs } from "@/extension/watchers/git-ref.watcher";
 import type { CommitOrdering } from "@/types";
 
 import { GraphDataBridge } from "./graph-data-bridge";
+import { normalizeGraphLoadError } from "./graph-error";
 import type { GraphWindow, MetadataProvider } from "./graph-merge";
 import type { InitSuccess } from "./protocol";
 
@@ -53,7 +54,20 @@ export async function loadGraph(
   };
 
   bridge = new GraphDataBridge(getSidecar(), metadataProvider, statusProvider);
-  const result = await bridge.initialize(repo, branch ?? undefined, commitOrdering ?? undefined);
+  let result: InitSuccess;
+  try {
+    // Truyền git.path của VS Code xuống nhân F# để bộ đọc dự phòng GitCliReader
+    // (kho SHA-256, reftable...) dùng đúng bản Git của người dùng.
+    result = await bridge.initialize(
+      repo,
+      branch ?? undefined,
+      commitOrdering ?? undefined,
+      config.gitPath()
+    );
+  } catch (error) {
+    logger.error(`Failed to load graph for ${repo}: ${String(error)}`);
+    throw new Error(normalizeGraphLoadError(error), { cause: error });
+  }
 
   if (refWatcher === undefined) {
     refWatcher = watchGitRefs(repo, async () => {

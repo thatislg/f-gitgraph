@@ -230,12 +230,21 @@ module LibGit2 =
         lazy
             (Native.git_libgit2_init() |> ignore)
 
+    /// Mã lỗi `GIT_ENOTFOUND` của libgit2 (không tìm thấy kho).
+    [<Literal>]
+    let private gitENotFound = -3
+
     /// Mở kho mã nguồn tại đường dẫn cho trước.
     let openRepository (path: string) : Result<GitRepository, GitError> =
         initOnce.Force()
         let mutable repo = 0n
         let r = Native.git_repository_open(&repo, path)
-        if r < 0 then
+        if r = gitENotFound then
             Error(GitError.RepositoryNotFound path)
+        elif r < 0 then
+            // Mã lỗi âm khác (ví dụ -1 khi gặp extensions.objectformat = sha256 hoặc
+            // extensions.refstorage = reftable): phản ánh trung thực lỗi thư viện C để
+            // tầng Storage kích hoạt bộ đọc dự phòng GitCliReader.
+            Error(GitError.NativeLibraryError(r, "git_repository_open"))
         else
             Ok(new GitRepository(repo))

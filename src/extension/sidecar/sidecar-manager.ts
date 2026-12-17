@@ -182,11 +182,12 @@ export class SidecarManager implements vscode.Disposable {
   async initialize(
     repoPath: string,
     branch?: string,
-    commitOrdering?: CommitOrdering
+    commitOrdering?: CommitOrdering,
+    gitPath?: string
   ): Promise<InitSuccess> {
     const response = await this.request(
       Opcode.InitializeRepo,
-      encodeInitRequest(repoPath, branch, commitOrdering)
+      encodeInitRequest(repoPath, branch, commitOrdering, gitPath)
     );
     return decodeInitSuccess(response.payload);
   }

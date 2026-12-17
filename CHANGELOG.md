@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.0] - 2026-12-18
+
+### Added
+
+- **Git SHA-256 repository support**: repositories created with `extensions.objectformat = sha256` (64-character commit hashes) now load their full commit graph, branch filtering, Topological/Date ordering, commit details, diffs and hash search.
+- **3-level resilient storage cascade** in the F# core: memory-mapped `commit-graph` (SHA-1 & SHA-256) → in-process LibGit2 → new read-only `GitCliReader` (`git rev-list --topo-order --timestamp --parents`) fallback when LibGit2 cannot open the repository (SHA-256, `reftable`, ...).
+- The VS Code `git.path` setting is now forwarded to the core engine (optional `gitPath` key in the `InitializeRepo` MessagePack frame, backward compatible).
+- **Graph load error card**: failures while loading the commit graph now show a Cyber-Lab error frame with a clear English message and a **Retry** button instead of a silent empty table.
+
+### Fixed
+
+- `commit-graph` parser now validates the header (format version, hash version, split `commit-graph-chain` files) and decodes the 30-bit generation number and 34-bit commit time correctly.
+- `git_repository_open` failures other than `GIT_ENOTFOUND` are reported as native library errors instead of "repository not found".
+- Commit metadata queries are split into batches of 150 hashes (with a `--` terminator) to stay well below the Windows command-line length limit for 64-character hashes.
+
 ## [1.2.1] - 2026-11-05
 
 ### Fixed

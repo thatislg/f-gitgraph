@@ -45,9 +45,30 @@ async function getRefs(git: SimpleGit, showRemoteBranches: boolean): Promise<Git
 }
 
 /**
+ * Số mã băm tối đa mỗi lô `git log --no-walk`. Với mã băm SHA-256 (64 ký tự + 1 khoảng
+ * trắng), một lô chiếm ~9.750 ký tự — thấp xa giới hạn 32.767 ký tự của `CreateProcess`
+ * trên Windows, trong khi cửa sổ cuộn tiêu chuẩn (~100 dòng) vẫn chỉ cần một tiến trình.
+ */
+export const METADATA_BATCH_SIZE = 150;
+
+/** Mã định danh dòng tổng hợp "Uncommitted Changes" — không bao giờ truyền xuống Git. */
+const UNCOMMITTED_HASH = "*";
+
+/** Chia mảng thành các lô có kích thước tối đa `size`. */
+export function chunkHashes(hashes: readonly string[], size: number): string[][] {
+  const batches: string[][] = [];
+  for (let i = 0; i < hashes.length; i += size) {
+    batches.push(hashes.slice(i, i + size));
+  }
+  return batches;
+}
+
+/**
  * Trích xuất metadata (tác giả, email, ngày tháng, thông điệp, refs) cho một tập
- * hợp mã băm commit cụ thể, dùng để gộp với hình học từ nhân F#. Không đi theo
- * lịch sử (--no-walk) nên chỉ đọc đúng các commit được yêu cầu trong cửa sổ hiển thị.
+ * hợp mã băm commit cụ thể (SHA-1 40 ký tự hoặc SHA-256 64 ký tự), dùng để gộp với
+ * hình học từ nhân F#. Không đi theo lịch sử (--no-walk) nên chỉ đọc đúng các commit
+ * được yêu cầu; danh sách được chia lô {@link METADATA_BATCH_SIZE} để phòng vệ giới hạn
+ * độ dài dòng lệnh Windows.
  */
 export async function getCommitMetadata(
   git: SimpleGit,
@@ -55,7 +76,8 @@ export async function getCommitMetadata(
   dateType: DateType,
   showRemoteBranches: boolean
 ): Promise<ReadonlyMap<string, GitCommitNode>> {
-  if (hashes.length === 0) {
+  const validHashes = hashes.filter((hash) => hash !== "" && hash !== UNCOMMITTED_HASH);
+  if (validHashes.length === 0) {
     return new Map();
   }
 
@@ -63,10 +85,16 @@ export async function getCommitMetadata(
   const format =
     ["%H", "%P", "%an", "%ae", dateField, "%s", "%b"].join(gitLogSeparator) + gitCommitSeparator;
 
-  const [stdout, refData] = await Promise.all([
-    git.raw(["log", "--no-walk", `--format=${format}`, ...hashes]).catch(() => ""),
+  const batches = chunkHashes(validHashes, METADATA_BATCH_SIZE);
+  const [outputs, refData] = await Promise.all([
+    Promise.all(
+      batches.map((batch) =>
+        git.raw(["log", "--no-walk", `--format=${format}`, ...batch, "--"]).catch(() => "")
+      )
+    ),
     getRefs(git, showRemoteBranches)
   ]);
+  const stdout = outputs.join("");
 
   const nodes = new Map<string, GitCommitNode>();
   for (const chunk of stdout.split(gitCommitSeparator)) {

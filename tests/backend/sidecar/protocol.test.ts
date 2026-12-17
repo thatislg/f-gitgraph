@@ -59,6 +59,20 @@ describe("message schemas", () => {
     expect(encoded[0]).toBe(0x83);
   });
 
+  it("encodes optional gitPath as a fourth key", () => {
+    const encoded = encodeInitRequest("some/repo", "main", "date", "C:\\Git\\bin\\git.exe");
+    expect(encoded[0]).toBe(0x84);
+    const text = new TextDecoder().decode(encoded);
+    expect(text).toContain("gitPath");
+    expect(text).toContain("C:\\Git\\bin\\git.exe");
+  });
+
+  it("omits blank gitPath to stay backward compatible", () => {
+    expect(Array.from(encodeInitRequest("some/repo", undefined, undefined, "  "))).toEqual(
+      Array.from(encodeInitRequest("some/repo"))
+    );
+  });
+
   it("encodes query range", () => {
     // map(2) -> "from" 100, "to" 300.
     expect(Array.from(encodeQueryRange(100, 300))).toEqual([

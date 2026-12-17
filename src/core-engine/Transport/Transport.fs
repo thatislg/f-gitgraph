@@ -286,19 +286,44 @@ module Protocol =
 
     // --- Giải mã yêu cầu (TS -> F#) ---
 
-    let decodeInitRequest (payload: byte[]) : string * string option * CommitOrdering =
+    /// Yêu cầu khởi tạo kho đầy đủ (gói tin `InitializeRepo`, Opcode 0x01).
+    type InitRequest = {
+        /// Đường dẫn tuyệt đối tới thư mục gốc kho Git.
+        RepoPath: string
+        /// Nhánh cần lọc (`None` = toàn bộ nhánh).
+        Branch: string option
+        /// Chiến lược sắp xếp dòng hiển thị.
+        Ordering: CommitOrdering
+        /// Đường dẫn thực thi Git CLI (mặc định `"git"` khi vắng mặt hoặc rỗng).
+        GitPath: string
+    }
+
+    /// Giải mã đầy đủ gói tin `InitializeRepo`, bao gồm khóa tùy chọn `"gitPath"`.
+    let decodeInitRequestFull (payload: byte[]) : InitRequest =
         let r = MsgPack.Reader(payload)
         let n = MsgPack.readMapHeader r
         let mutable repoPath = ""
         let mutable branch = None
         let mutable ordering = CommitOrdering.Topological
+        let mutable gitPath = "git"
         for _ in 1 .. n do
             match MsgPack.readString r with
             | "repoPath" -> repoPath <- MsgPack.readString r
             | "branch" -> branch <- Some(MsgPack.readString r)
             | "commitOrdering" -> ordering <- CommitOrdering.ofString (MsgPack.readString r)
+            | "gitPath" ->
+                let value = MsgPack.readString r
+                gitPath <- if String.IsNullOrWhiteSpace value then "git" else value.Trim()
             | _ -> failwith "khóa không mong đợi trong init request"
-        repoPath, branch, ordering
+        { RepoPath = repoPath
+          Branch = branch
+          Ordering = ordering
+          GitPath = gitPath }
+
+    /// Giải mã gói tin `InitializeRepo` theo chữ ký cũ (giữ tương thích ngược).
+    let decodeInitRequest (payload: byte[]) : string * string option * CommitOrdering =
+        let req = decodeInitRequestFull payload
+        req.RepoPath, req.Branch, req.Ordering
 
     let decodeQueryRange (payload: byte[]) : int * int =
         let r = MsgPack.Reader(payload)
@@ -378,6 +403,8 @@ module Daemon =
         Branch: string option
         /// Chiến lược sắp xếp thứ tự commit hiển thị.
         Ordering: CommitOrdering
+        /// Đường dẫn thực thi Git CLI của phiên (dùng lại khi làm mới bộ đệm).
+        GitPath: string
         Snapshot: GraphSnapshot
         Layout: Geometry.Layout
         /// Thứ tự hiển thị (index commit theo dòng).
@@ -388,9 +415,14 @@ module Daemon =
         Commits: GitHash[]
     }
 
-    /// Nạp kho mã nguồn và tính bố cục đồ thị.
-    let loadRepo (path: string) (branch: string option) (ordering: CommitOrdering) : Result<State, GitError> =
-        match GitReader.readGraph path branch with
+    /// Nạp kho mã nguồn và tính bố cục đồ thị với đường dẫn Git CLI tùy chỉnh.
+    let loadRepoWith
+        (gitPath: string)
+        (path: string)
+        (branch: string option)
+        (ordering: CommitOrdering)
+        : Result<State, GitError> =
+        match GitReader.readGraphWith gitPath path branch with
         | Error e -> Error e
         | Ok snap ->
             let layout = Layout.computeWith ordering snap
@@ -402,14 +434,24 @@ module Daemon =
                 { RepoPath = path
                   Branch = branch
                   Ordering = ordering
+                  GitPath = gitPath
                   Snapshot = snap
                   Layout = layout
                   Order = order
                   Row = row
                   Commits = commits }
 
+    /// Nạp kho mã nguồn và tính bố cục đồ thị (Git CLI mặc định `"git"`).
+    let loadRepo (path: string) (branch: string option) (ordering: CommitOrdering) : Result<State, GitError> =
+        loadRepoWith "git" path branch ordering
+
     /// Chạy vòng lặp daemon với bộ nạp kho tùy chỉnh (dùng cho kiểm thử).
-    let runWith (loader: string -> string option -> CommitOrdering -> Result<State, GitError>) (input: Stream) (output: Stream) : unit =
+    /// Chạy vòng lặp daemon với bộ nạp kho nhận thêm `gitPath` (tham số đầu tiên).
+    let runWithGit
+        (loader: string -> string -> string option -> CommitOrdering -> Result<State, GitError>)
+        (input: Stream)
+        (output: Stream)
+        : unit =
         let writeFrame (opcode: byte) (sequence: uint32) (payload: byte[]) =
             let bytes = Frame.encode { Opcode = opcode; Sequence = sequence; Payload = payload }
             output.Write(bytes, 0, bytes.Length)
@@ -427,8 +469,8 @@ module Daemon =
             | Some frame ->
                 try
                     if frame.Opcode = Opcode.InitializeRepo then
-                        let path, branch, ordering = Protocol.decodeInitRequest frame.Payload
-                        match loader path branch ordering with
+                        let req = Protocol.decodeInitRequestFull frame.Payload
+                        match loader req.GitPath req.RepoPath req.Branch req.Ordering with
                         | Error e ->
                             writeFrame Opcode.Error frame.Sequence (Protocol.encodeError 1 (GitError.describe e))
                         | Ok s ->
@@ -487,7 +529,7 @@ module Daemon =
                         match state with
                         | None -> writeFrame Opcode.Error frame.Sequence (Protocol.encodeError 2 "chưa khởi tạo kho")
                         | Some prev ->
-                            match loader prev.RepoPath prev.Branch prev.Ordering with
+                            match loader prev.GitPath prev.RepoPath prev.Branch prev.Ordering with
                             | Error e ->
                                 writeFrame Opcode.Error frame.Sequence (Protocol.encodeError 1 (GitError.describe e))
                             | Ok s ->
@@ -509,5 +551,13 @@ module Daemon =
                 with ex ->
                     writeFrame Opcode.Error frame.Sequence (Protocol.encodeError 4 ex.Message)
 
+    /// Chạy vòng lặp daemon với bộ nạp kho tùy chỉnh (chữ ký cũ, bỏ qua `gitPath`).
+    let runWith
+        (loader: string -> string option -> CommitOrdering -> Result<State, GitError>)
+        (input: Stream)
+        (output: Stream)
+        : unit =
+        runWithGit (fun _ path branch ordering -> loader path branch ordering) input output
+
     /// Chạy vòng lặp daemon với bộ nạp kho thật, cho tới khi luồng vào đóng.
-    let run (input: Stream) (output: Stream) : unit = runWith loadRepo input output
+    let run (input: Stream) (output: Stream) : unit = runWithGit loadRepoWith input output

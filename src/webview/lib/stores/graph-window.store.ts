@@ -1,4 +1,4 @@
-import { batch, signal } from "@preact/signals";
+import { batch, computed, signal } from "@preact/signals";
 
 import type { CommitOrdering, GraphPath, GraphRow } from "@/types";
 import { rpcClient } from "@/webview/lib/rpc/rpc-client";
@@ -22,6 +22,28 @@ export const windowPaths = signal<GraphPath[]>([]);
 
 export const isGraphLoading = signal<boolean>(false);
 export const isGraphInitialized = signal<boolean>(false);
+
+export type GraphLoadParams = {
+  repoPath: string;
+  branch?: string;
+  commitOrdering?: CommitOrdering;
+};
+
+/** Thông điệp lỗi tiếng Anh khi `graph.load` (hoặc cửa sổ đầu tiên) thất bại; `null` khi ổn. */
+export const graphLoadError = signal<string | null>(null);
+/** Bộ tham số nạp gần nhất, phục vụ thao tác Retry một chạm. */
+export const lastLoadParams = signal<GraphLoadParams | null>(null);
+/** Có lỗi nạp đồ thị đang hiển thị hay không. */
+export const hasGraphError = computed<boolean>(() => graphLoadError.value !== null);
+
+/** Thông điệp dự phòng khi lỗi không mang nội dung. */
+export const DEFAULT_GRAPH_LOAD_ERROR =
+  "Unable to load commit graph from the core engine. Please try again.";
+
+function toErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return message.trim() === "" ? DEFAULT_GRAPH_LOAD_ERROR : message;
+}
 
 // Nạp trước avatar của toàn bộ dải commit trong tầm nhìn (+ buffer) để loại bỏ
 // hiện tượng nhấp nháy hoặc không nạp avatar khi cuộn nhanh (BUG-06).
@@ -51,18 +73,20 @@ export const graphWindowStore = {
     branch?: string,
     commitOrdering?: CommitOrdering
   ): Promise<void> {
-    isGraphLoading.value = true;
+    const params: GraphLoadParams = { repoPath };
+    if (branch !== undefined) {
+      params.branch = branch;
+    }
+    if (commitOrdering !== undefined) {
+      params.commitOrdering = commitOrdering;
+    }
+    batch(() => {
+      lastLoadParams.value = params;
+      isGraphLoading.value = true;
+      graphLoadError.value = null;
+    });
     try {
-      const params: { repoPath: string; branch?: string; commitOrdering?: CommitOrdering } = {
-        repoPath
-      };
-      if (branch !== undefined) {
-        params.branch = branch;
-      }
-      if (commitOrdering !== undefined) {
-        params.commitOrdering = commitOrdering;
-      }
-      const result = await rpcClient.request("graph.load", params);
+      const result = await rpcClient.request("graph.load", { ...params });
       batch(() => {
         totalCommits.value = result.commitCount;
         maxLane.value = result.maxLane;
@@ -80,9 +104,31 @@ export const graphWindowStore = {
           windowPaths.value = [];
         });
       }
+    } catch (error) {
+      // Không ném tiếp: các điểm gọi `void graphWindowStore.loadGraph(...)` luôn an toàn,
+      // và giao diện hiển thị khung lỗi thay vì bảng trống câm lặng.
+      batch(() => {
+        graphLoadError.value = toErrorMessage(error);
+        totalCommits.value = 0;
+        maxLane.value = 0;
+        commitHashes.value = [];
+        windowFrom.value = 0;
+        windowRows.value = [];
+        windowPaths.value = [];
+        isGraphInitialized.value = false;
+      });
     } finally {
       isGraphLoading.value = false;
     }
+  },
+
+  /** Nạp lại đồ thị với bộ tham số gần nhất (nút Retry). */
+  async retryLoadGraph(): Promise<void> {
+    const params = lastLoadParams.value;
+    if (params === null || isGraphLoading.value) {
+      return;
+    }
+    await this.loadGraph(params.repoPath, params.branch, params.commitOrdering);
   },
 
   async requestWindow(from: number, to: number): Promise<void> {
@@ -133,6 +179,8 @@ export const graphWindowStore = {
       windowPaths.value = [];
       isGraphLoading.value = false;
       isGraphInitialized.value = false;
+      graphLoadError.value = null;
+      lastLoadParams.value = null;
     });
   }
 };

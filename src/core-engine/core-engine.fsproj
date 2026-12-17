@@ -44,6 +44,8 @@
     <Compile Include="Storage/Utf8.fs" />
     <Compile Include="Storage/CommitGraph.fs" />
     <Compile Include="Storage/LibGit2.fs" />
+    <Compile Include="Storage/GraphSnapshot.fs" />
+    <Compile Include="Storage/GitCliReader.fs" />
     <Compile Include="Storage/Storage.fs" />
     <Compile Include="Graph/Graph.fs" />
     <Compile Include="Transport/Transport.fs" />

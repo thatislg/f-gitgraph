@@ -51,6 +51,7 @@ Maintained and published by **[LMO-LAB](https://github.com/thatislg)**.
 
 - ⚡ **F# Native AOT Core Engine** — Pure machine code compiled directly for target platforms (`win-x64`, `linux-x64`, `osx-arm64`). Runs on the bare metal with zero dependencies on the .NET SDK or runtime.
 - 🚀 **Memory-Mapped Direct Git Access** — Reads the binary `.git/objects/info/commit-graph` via memory-mapped files and in-process LibGit2 C bindings. Parses repositories with 50,000 – 100,000+ commits in milliseconds.
+- 🔐 **SHA-1 & SHA-256 Repositories** — Full support for Git's SHA-256 object format (`extensions.objectformat = sha256`, 64-character hashes) through a self-healing 3-level reader: memory-mapped `commit-graph` → LibGit2 → read-only Git CLI fallback (also covers `reftable` and other newer repository formats).
 - 🧬 **Parallel DAG Layout Solver** — Computes topological commit order, left-compact lane pools, and SVG Bézier curves in parallel across multi-core CPUs.
 - 📐 **Neo-Brutalist Cyber-Lab Aesthetic** — Technical blueprint panel framing punctuated by signature **corner crosshair rivets (`+`)**, providing a focused, structured, and aesthetic experience.
 - 💎 **Hexagon Nodes & Avatar Micro-Interactions** — SVG Hexagon commit nodes with clip-path avatars, smooth **Micro Hover Zoom (1.15×)**, and **Click Deep Zoom (5.0× Top-Layer)** with HD profile previews.

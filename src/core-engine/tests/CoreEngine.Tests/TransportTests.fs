@@ -158,6 +158,7 @@ let private makeState (snapshot: GraphSnapshot) : Daemon.State =
     { RepoPath = "some/repo"
       Branch = None
       Ordering = CommitOrdering.Topological
+      GitPath = "git"
       Snapshot = snapshot
       Layout = layout
       Order = order
@@ -333,3 +334,62 @@ let ``daemon range data contains expected node and path counts`` () =
     // 4 cạnh (a->root, b->root, merge->a, merge->b).
     let pathCount = MsgPack.readArrayHeader r
     Assert.Equal(4, pathCount)
+
+// --- gitPath tùy chọn (Task 11.3) ---
+
+[<Fact>]
+let ``protocol defaults gitPath to git when absent`` () =
+    let w = MsgPack.Writer()
+    MsgPack.writeMapHeader w 1
+    MsgPack.writeString w "repoPath"
+    MsgPack.writeString w "some/repo"
+    let req = Protocol.decodeInitRequestFull (w.ToArray())
+    Assert.Equal("git", req.GitPath)
+    Assert.Equal("some/repo", req.RepoPath)
+
+[<Fact>]
+let ``protocol decodes custom gitPath and treats blank as default`` () =
+    let encode (gitPath: string) =
+        let w = MsgPack.Writer()
+        MsgPack.writeMapHeader w 2
+        MsgPack.writeString w "repoPath"
+        MsgPack.writeString w "some/repo"
+        MsgPack.writeString w "gitPath"
+        MsgPack.writeString w gitPath
+        w.ToArray()
+    Assert.Equal(@"C:\Git\bin\git.exe", (Protocol.decodeInitRequestFull (encode @"C:\Git\bin\git.exe")).GitPath)
+    Assert.Equal("git", (Protocol.decodeInitRequestFull (encode "   ")).GitPath)
+    Assert.Equal(("some/repo", None, CommitOrdering.Topological), Protocol.decodeInitRequest (encode "/usr/bin/git"))
+
+[<Fact>]
+let ``daemon keeps gitPath across invalidate`` () =
+    let snapshot : GraphSnapshot =
+        { Commits = [| hash "1" |]
+          Parents = [| [||] |]
+          Generation = [| 1u |]
+          CommitTime = [| 100L |] }
+    let received = ResizeArray<string>()
+    let loader (gitPath: string) (_path: string) (_branch: string option) (_ordering: CommitOrdering) =
+        received.Add gitPath
+        Ok { makeState snapshot with GitPath = gitPath }
+
+    let initPayload =
+        let w = MsgPack.Writer()
+        MsgPack.writeMapHeader w 2
+        MsgPack.writeString w "repoPath"
+        MsgPack.writeString w "some/repo"
+        MsgPack.writeString w "gitPath"
+        MsgPack.writeString w "/opt/git/bin/git"
+        w.ToArray()
+
+    use input = new MemoryStream()
+    for f in
+        [| { Opcode = Opcode.InitializeRepo; Sequence = 1u; Payload = initPayload }
+           { Opcode = Opcode.InvalidateCache; Sequence = 2u; Payload = [||] } |] do
+        let b = Frame.encode f
+        input.Write(b, 0, b.Length)
+    input.Position <- 0L
+    use output = new MemoryStream()
+    Daemon.runWithGit loader input output
+
+    Assert.Equal<string list>([ "/opt/git/bin/git"; "/opt/git/bin/git" ], List.ofSeq received)

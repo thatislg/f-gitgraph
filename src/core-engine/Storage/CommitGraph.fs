@@ -23,8 +23,8 @@ type CommitGraphData = {
     Parents: int[][]
     /// Generation number từng commit (hỗ trợ duyệt topo nhanh).
     Generation: uint32[]
-    /// Thời gian commit (giây kể từ epoch).
-    CommitTime: uint32[]
+    /// Thời gian commit (giây kể từ epoch, 34-bit theo đặc tả commit-graph).
+    CommitTime: int64[]
 }
 
 [<RequireQualifiedAccess>]
@@ -92,9 +92,24 @@ module CommitGraph =
         if span.Length < 8 || not isSignature then
             failwith "sai chữ ký commit-graph"
 
+        // Byte 4: phiên bản định dạng (chỉ hỗ trợ 1).
+        if span[4] <> 1uy then
+            failwith "phiên bản commit-graph không hỗ trợ"
+
+        // Byte 5: thuật toán băm — 1 = SHA-1 (20 byte), 2 = SHA-256 (32 byte).
         let hashVersion = span[5]
+        let hashLen =
+            match hashVersion with
+            | 1uy -> 20
+            | 2uy -> 32
+            | _ -> failwith "thuật toán băm commit-graph không hỗ trợ"
+
         let numChunks = int span[6]
-        let hashLen = if hashVersion = 2uy then 32 else 20
+
+        // Byte 7: số tệp đồ thị cơ sở. Tệp là lát cắt trong commit-graph-chain khi > 0,
+        // chỉ số cha có thể trỏ sang tệp khác nên bộ đọc tệp đơn phải từ chối.
+        if span[7] <> 0uy then
+            failwith "commit-graph phân mảnh (numBaseGraphs > 0)"
 
         // Bảng mục lục chunk: (numChunks + 1) dòng, mỗi dòng 12 byte (4 id + 8 offset).
         let mutable oidFanoutOffset = -1
@@ -109,13 +124,16 @@ module CommitGraph =
             elif isChunkId span entryOffset commitDataId then commitDataOffset <- chunkOffset
             elif isChunkId span entryOffset extraEdgeId then extraEdgeOffset <- chunkOffset
 
+        if oidFanoutOffset < 0 || oidLookupOffset < 0 || commitDataOffset < 0 then
+            failwith "thiếu chunk bắt buộc trong commit-graph"
+
         // Số lượng commit N = giá trị cuối của bảng fanout (256 phần tử).
         let n = int (readU32 span (oidFanoutOffset + 255 * 4))
 
         let commits = Array.zeroCreate<GitHash> n
         let parents = Array.zeroCreate<int[]> n
         let generation = Array.zeroCreate<uint32> n
-        let commitTime = Array.zeroCreate<uint32> n
+        let commitTime = Array.zeroCreate<int64> n
 
         // OID Lookup Table: N mã băm, mỗi mã dài hashLen byte.
         for i in 0 .. n - 1 do
@@ -130,8 +148,12 @@ module CommitGraph =
             let baseOffset = commitDataOffset + i * (hashLen + 16)
             let p1 = readU32 span (baseOffset + hashLen)
             let p2 = readU32 span (baseOffset + hashLen + 4)
-            generation[i] <- readU32 span (baseOffset + hashLen + 8)
-            commitTime[i] <- readU32 span (baseOffset + hashLen + 12)
+            // 4 byte tại hashLen + 8: 30 bit cao = thế hệ topo, 2 bit thấp = bit 33-34
+            // của thời gian commit; 4 byte tại hashLen + 12: 32 bit thấp của thời gian.
+            let genWord = readU32 span (baseOffset + hashLen + 8)
+            let timeLow = readU32 span (baseOffset + hashLen + 12)
+            generation[i] <- genWord >>> 2
+            commitTime[i] <- (int64 (genWord &&& 0x3u) <<< 32) ||| int64 timeLow
             parents[i] <- resolveParents span extraEdgeOffset p1 p2
 
         { Commits = commits
