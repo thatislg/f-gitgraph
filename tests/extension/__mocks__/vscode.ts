@@ -12,6 +12,30 @@ export type MockFileSystemWatcher = {
 /** Danh sách watcher đã tạo để test có thể kích hoạt sự kiện tệp giả lập. */
 export const createdWatchers: MockFileSystemWatcher[] = [];
 
+type Listener<T> = (event: T) => void;
+
+/** Bộ phát sự kiện tối giản cho các sự kiện IDE giả lập. */
+function createEmitter<T>() {
+  const listeners = new Set<Listener<T>>();
+  const event = (fn: Listener<T>) => {
+    listeners.add(fn);
+    return { dispose: () => listeners.delete(fn) };
+  };
+  return { event, fire: (e: T) => listeners.forEach((fn) => fn(e)), listeners };
+}
+
+/** Sự kiện đổi cấu hình: test gọi `_fireConfigurationChange(["workbench.iconTheme"])`. */
+export const configurationChange = createEmitter<{
+  affectsConfiguration: (section: string) => boolean;
+}>();
+export function _fireConfigurationChange(sections: string[]): void {
+  configurationChange.fire({
+    affectsConfiguration: (section: string) => sections.includes(section)
+  });
+}
+export const colorThemeChange = createEmitter<unknown>();
+export const extensionsChange = createEmitter<void>();
+
 export const workspace = {
   getConfiguration: () => ({ get: (_key: string, def: unknown) => def }),
   workspaceFolders: undefined,
@@ -37,7 +61,7 @@ export const workspace = {
     return watcher;
   },
   onDidChangeWorkspaceFolders: () => ({ dispose: () => {} }),
-  onDidChangeConfiguration: () => ({ dispose: () => {} })
+  onDidChangeConfiguration: configurationChange.event
 };
 
 export class RelativePattern {
@@ -63,7 +87,21 @@ export const commands = {
   registerCommand: () => ({ dispose: () => {} })
 };
 
+export enum ColorThemeKind {
+  Light = 1,
+  Dark = 2,
+  HighContrast = 3,
+  HighContrastLight = 4
+}
+
 export const window = {
   showErrorMessage: () => Promise.resolve(undefined),
-  createOutputChannel: () => ({})
+  createOutputChannel: () => ({}),
+  activeColorTheme: { kind: ColorThemeKind.Dark as ColorThemeKind },
+  onDidChangeActiveColorTheme: colorThemeChange.event
+};
+
+export const extensions = {
+  all: [] as unknown[],
+  onDidChange: extensionsChange.event
 };

@@ -2,6 +2,7 @@ import type { RpcNotification, RpcResponse } from "@/types";
 import { refresh } from "@/webview/lib/actions";
 import { loadRepoList } from "@/webview/lib/load-repos";
 import { selectedRepo } from "@/webview/lib/stores";
+import { applyThemeChanged } from "@/webview/lib/stores/icon-theme.store";
 import { repoListStore } from "@/webview/lib/stores/repo-list.store";
 
 export type PendingRpcRequest = {
@@ -50,6 +51,9 @@ function handleRpcNotification(message: RpcNotification): void {
       if (message.message.path === selectedRepo.value) {
         refresh();
       }
+      return;
+    case "icons.themeChanged":
+      applyThemeChanged(message.message);
   }
 }
 

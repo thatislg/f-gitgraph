@@ -2,12 +2,18 @@ import * as vscode from "vscode";
 
 import { config } from "./config";
 import { EXTENSION_NAME } from "./constants";
+import { setIconThemeContext } from "./handlers/icons";
 import { createWevbviewHtml } from "./html";
+import { IconThemeService } from "./icons/icon-theme-service";
 import { createMessageProtocol } from "./legacy";
 import { initRpcNotify } from "./rpc/rpc-notify";
 import { createRpcServer } from "./rpc/rpc-server";
 import { disposeGraphService, startGraphService } from "./sidecar/graph-service";
-import { initConfigWatcher } from "./watchers/config.watcher";
+import {
+  computeLocalResourceRoots,
+  initConfigWatcher,
+  initIconThemeWatcher
+} from "./watchers/config.watcher";
 import { watchGitRepo } from "./watchers/git-repo.watcher";
 import { watchGitDir } from "./watchers/git.watcher";
 
@@ -22,6 +28,14 @@ export function createViewCommand(ctx: vscode.ExtensionContext) {
       return;
     }
 
+    // Biểu tượng tệp/thư mục từ File Icon Theme của IDE: chỉ cấp quyền đọc đúng thư mục
+    // tiện ích chứa theme đang kích hoạt (Least Privilege).
+    const iconThemeService = new IconThemeService();
+    const baseRoots = [
+      vscode.Uri.joinPath(ctx.extensionUri, "media"),
+      vscode.Uri.joinPath(ctx.extensionUri, "out")
+    ];
+
     const webPanel = vscode.window.createWebviewPanel(
       "f-gitgraph",
       EXTENSION_NAME,
@@ -29,10 +43,7 @@ export function createViewCommand(ctx: vscode.ExtensionContext) {
       {
         enableScripts: true,
         retainContextWhenHidden: true,
-        localResourceRoots: [
-          vscode.Uri.joinPath(ctx.extensionUri, "media"),
-          vscode.Uri.joinPath(ctx.extensionUri, "out")
-        ]
+        localResourceRoots: computeLocalResourceRoots(baseRoots, iconThemeService)
       }
     );
     webPanel.iconPath =
@@ -47,6 +58,14 @@ export function createViewCommand(ctx: vscode.ExtensionContext) {
     const rpcListener = rpcServer.attach(webPanel.webview);
     const rpcNotifier = initRpcNotify(webPanel.webview);
     const configWatcher = initConfigWatcher();
+    const toWebviewUri = (uri: vscode.Uri) => webPanel.webview.asWebviewUri(uri).toString();
+    const iconThemeContext = setIconThemeContext({ service: iconThemeService, toWebviewUri });
+    const iconThemeWatcher = initIconThemeWatcher({
+      service: iconThemeService,
+      webview: webPanel.webview,
+      baseRoots,
+      toWebviewUri
+    });
     const gitDirWatcher = watchGitDir();
     const gitRepoWatcher = watchGitRepo();
 
@@ -63,6 +82,8 @@ export function createViewCommand(ctx: vscode.ExtensionContext) {
       rpcListener.dispose();
       rpcNotifier.dispose();
       configWatcher.dispose();
+      iconThemeContext.dispose();
+      iconThemeWatcher.dispose();
       gitDirWatcher.dispose();
       gitRepoWatcher.dispose();
       currentPanel = undefined;

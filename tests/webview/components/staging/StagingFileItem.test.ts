@@ -130,4 +130,25 @@ describe("StagingFileItem", () => {
       "src/webview/App.tsx"
     );
   });
+
+  it("shows the IDE file icon between the status badge and the file name", () => {
+    renderItem({ path: "src/webview/App.tsx", status: "M", isUntracked: false });
+    const row = container.querySelector("[data-file-item]")!;
+    const children = [...row.children];
+    const badgeIndex = children.findIndex((el) => el.hasAttribute("data-badge"));
+    const iconIndex = children.findIndex((el) => el.hasAttribute("data-theme-icon"));
+    expect(iconIndex).toBe(badgeIndex + 1);
+    expect(row.querySelector("[data-badge]")?.classList.contains("size-[18px]")).toBe(true);
+    expect(row.querySelector("[data-actions]")?.classList.contains("opacity-0")).toBe(true);
+  });
+
+  it("dims a cached IDE icon to 65% for deleted files", async () => {
+    const { fileIconCache } = await import("@/webview/lib/stores/icon-theme.store");
+    fileIconCache.value = new Map([["app.tsx", { kind: "uri", uri: "icon://app.tsx" }]]);
+    renderItem({ path: "src/App.tsx", status: "D", isUntracked: false });
+    const img = container.querySelector("img")!;
+    expect(img.getAttribute("src")).toBe("icon://app.tsx");
+    expect(img.classList.contains("opacity-65")).toBe(true);
+    fileIconCache.value = new Map();
+  });
 });

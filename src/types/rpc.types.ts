@@ -1,5 +1,14 @@
 import type { LocalizedStrings } from "@/extension/l10n/webviewL10n";
-import type { GitCommitNode, GitRepo, RepoChange, RepoUpdate, WebviewConfig } from "@/types";
+import type {
+  GitCommitNode,
+  GitRepo,
+  IconResolveParams,
+  IconResolveResult,
+  IconThemeMeta,
+  RepoChange,
+  RepoUpdate,
+  WebviewConfig
+} from "@/types";
 
 export type CommitOrdering = "topological" | "date";
 
@@ -77,6 +86,10 @@ export type RpcMethodMap = {
     params: { from: number; to: number };
     result: GraphWindowResult;
   };
+  "icons.resolve": {
+    params: IconResolveParams;
+    result: IconResolveResult;
+  };
 };
 
 export type RpcMethod = keyof RpcMethodMap;
@@ -85,6 +98,7 @@ export type RpcNotificationMap = {
   "repo.changed": RepoChange;
   "repo.rescan": null;
   "repo.updated": RepoUpdate;
+  "icons.themeChanged": IconThemeMeta;
 };
 
 export type RpcNotificationName = keyof RpcNotificationMap;

@@ -1,3 +1,5 @@
+import { ThemeFileIcon } from "@/webview/components/ui/ThemeIcon";
+
 /**
  * Dòng hiển thị một tệp biến động trong khu vực Staging: huy hiệu vuông Neon,
  * tên tệp nổi bật, đường dẫn thư mục phụ mờ, và cụm nút tác vụ Hover-to-Reveal.
@@ -73,6 +75,8 @@ export function StagingFileItem({
       >
         {file.status}
       </span>
+
+      <ThemeFileIcon fileName={fileName} deleted={file.status === "D"} />
 
       <span class="flex min-w-0 flex-1 items-baseline gap-1">
         <span class="shrink-0 text-[13px] font-medium">{fileName}</span>
