@@ -1,0 +1,163 @@
+name: macOS (Separate Build, Test & Release Upload)
+
+# Tách riêng nền tảng macOS (osx-arm64) khỏi ci.yml và release.yml vì máy macOS arm64 của
+# GitHub thường xuyên thiếu (job xếp hàng hàng giờ). Windows/Linux phát hành độc lập;
+# khi job macOS chạy xong, nó tự gắn bản darwin-arm64 vào Release cùng tag, đóng gói lại
+# bản universal đủ 3 nền tảng (thay bản chỉ có Windows + Linux) và cập nhật SHA256SUMS.
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag to attach the macOS build to (e.g. v1.4.0). Leave empty to only build & test."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-${{ github.ref }}-${{ github.event.inputs.tag_name }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos:
+    name: Test & Build (macos-latest - osx-arm64)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      GIT_TERMINAL_PROMPT: 0
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag_name || github.ref }}
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Tests
+        run: |
+          dotnet test src/core-engine/tests/CoreEngine.Tests -c Release
+          pnpm run test
+
+      - name: Build F# Native AOT Binary
+        run: node scripts/build-native.mjs --rid osx-arm64
+
+      - name: Package macOS VSIX
+        run: pnpm exec vsce package --no-dependencies --githubBranch main --target darwin-arm64 --out f-gitgraph-darwin-arm64.vsix
+
+      - name: Upload macOS VSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: vsix-darwin-arm64
+          path: f-gitgraph-darwin-arm64.vsix
+          if-no-files-found: error
+
+      - name: Upload macOS Native Binary Directory
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-bin-osx-arm64
+          path: bin/osx-arm64
+          if-no-files-found: error
+
+  attach-to-release:
+    name: Attach macOS build & rebuild Universal VSIX
+    needs: build-macos
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag_name != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.inputs.tag_name || github.ref_name }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag_name || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download macOS Native Binary
+        uses: actions/download-artifact@v4
+        with:
+          name: native-bin-osx-arm64
+          path: bin/osx-arm64
+
+      - name: Download macOS VSIX
+        uses: actions/download-artifact@v4
+        with:
+          name: vsix-darwin-arm64
+          path: ./dist
+
+      - name: Wait for the Windows/Linux Release to be published
+        run: |
+          # release.yml tạo Release kèm bản Windows/Linux; chờ tối đa ~40 phút.
+          for i in $(seq 1 80); do
+            assets=$(gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null || true)
+            if echo "$assets" | grep -q "f-gitgraph-win32-x64.vsix" && echo "$assets" | grep -q "f-gitgraph-linux-x64.vsix"; then
+              echo "Release $TAG is ready."
+              exit 0
+            fi
+            echo "Waiting for Release $TAG ($i/80)..."
+            sleep 30
+          done
+          echo "Release $TAG with Windows/Linux assets was not found in time." >&2
+          exit 1
+
+      - name: Extract Windows/Linux Native Binaries from Release
+        run: |
+          mkdir -p platform extracted
+          gh release download "$TAG" -p "f-gitgraph-win32-x64.vsix" -p "f-gitgraph-linux-x64.vsix" -D platform --clobber
+          for f in platform/*.vsix; do
+            unzip -o -q "$f" "extension/bin/*" -d extracted
+          done
+          cp -R extracted/extension/bin/. bin/
+          chmod +x bin/linux-x64/f-gitgraph-core || true
+          chmod +x bin/osx-arm64/f-gitgraph-core || true
+          ls -laR bin/
+
+      - name: Package Universal VSIX (All Platforms)
+        run: pnpm exec vsce package --no-dependencies --githubBranch main --out ./dist/f-gitgraph-universal.vsix
+
+      - name: Upload to GitHub Release
+        run: |
+          gh release upload "$TAG" ./dist/f-gitgraph-darwin-arm64.vsix ./dist/f-gitgraph-universal.vsix --clobber
+
+      - name: Regenerate SHA-256 Checksums
+        run: |
+          mkdir -p sums
+          gh release download "$TAG" -p "*.vsix" -D sums --clobber
+          (cd sums && sha256sum *.vsix > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          gh release upload "$TAG" sums/SHA256SUMS.txt --clobber

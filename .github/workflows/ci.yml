@@ -61,9 +61,8 @@ jobs:
           - os: ubuntu-latest
             rid: linux-x64
             target: linux-x64
-          - os: macos-latest
-            rid: osx-arm64
-            target: darwin-arm64
+          # macOS (osx-arm64) chạy riêng trong macos.yml để không chặn Windows/Linux
+          # khi GitHub thiếu máy macOS arm64.
 
     steps:
       - name: Checkout Code

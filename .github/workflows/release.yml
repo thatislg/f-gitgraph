@@ -1,4 +1,4 @@
-name: Release (Multi-Platform Matrix & Universal VSIX)
+name: Release (Windows & Linux Matrix & Universal VSIX)
 
 on:
   push:
@@ -36,9 +36,8 @@ jobs:
           - os: ubuntu-latest
             rid: linux-x64
             target: linux-x64
-          - os: macos-latest
-            rid: osx-arm64
-            target: darwin-arm64
+          # macOS (osx-arm64) chạy riêng trong macos.yml để không chặn Windows/Linux
+          # khi GitHub thiếu máy macOS arm64.
 
     steps:
       - name: Checkout Code
@@ -120,16 +119,9 @@ jobs:
           name: native-bin-linux-x64
           path: bin/linux-x64
 
-      - name: Download macOS ARM64 Native Binary
-        uses: actions/download-artifact@v4
-        with:
-          name: native-bin-osx-arm64
-          path: bin/osx-arm64
-
       - name: Grant Executable Permissions on Unix Binaries
         run: |
           chmod +x bin/linux-x64/f-gitgraph-core || true
-          chmod +x bin/osx-arm64/f-gitgraph-core || true
           ls -laR bin/
 
       - name: Download All Platform VSIXs
@@ -139,7 +131,9 @@ jobs:
           merge-multiple: true
           path: ./dist
 
-      - name: Package Universal VSIX (All Platforms)
+      # Bản universal ở bước này chỉ có Windows + Linux; workflow macos.yml sẽ đóng gói
+      # lại bản universal đủ 3 nền tảng và thay thế trên Release khi build macOS xong.
+      - name: Package Universal VSIX (Windows + Linux)
         run: pnpm exec vsce package --no-dependencies --githubBranch main --out ./dist/f-gitgraph-universal.vsix
 
       - name: Generate SHA-256 Checksums
